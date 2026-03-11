@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>KernelGreedyMIS - Step-by-Step</title>
+  <script type="text/javascript" src="https://unpkg.com/vis-network/standalone/umd/vis-network.min.js"></script>
+  <style>
+    :root {
+      --bg-color: #ffffff;
+      --surface-color: #f8fafc;
+      --text-color: #1e293b;
+      --accent-color: #2563eb;
+      --border-color: #e2e8f0;
+    }
+
+    body {
+      font-family: 'Inter', system-ui, sans-serif;
+      background-color: var(--bg-color);
+      color: var(--text-color);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      margin: 0; padding: 20px;
+    }
+
+    .stats-panel {
+      display: flex; gap: 40px;
+      background: var(--surface-color);
+      padding: 15px 40px;
+      border-radius: 16px;
+      border: 1px solid var(--border-color);
+      margin-bottom: 20px;
+    }
+
+    .stat-item { text-align: center; }
+    .stat-label { font-size: 10px; text-transform: uppercase; color: #64748b; font-weight: 700; }
+    .stat-val { display: block; color: var(--accent-color); font-weight: 800; font-size: 1.5rem; }
+
+    #container {
+      width: 100%; max-width: 800px; height: 500px;
+      border: 1px solid var(--border-color);
+      border-radius: 20px; background: white;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.05);
+    }
+
+    #status-box {
+      margin: 20px 0; min-height: 60px; text-align: center;
+      max-width: 600px;
+    }
+
+    #step-info { font-size: 0.8rem; color: #94a3b8; font-weight: 600; margin-bottom: 4px; }
+    #status-text { font-size: 1.1rem; font-weight: 600; color: #334155; }
+
+    .controls { display: flex; gap: 10px; }
+    
+    button {
+      padding: 10px 24px; font-weight: 700; border-radius: 10px;
+      cursor: pointer; transition: all 0.2s; border: 1px solid transparent;
+    }
+
+    .btn-primary { background: var(--accent-color); color: white; }
+    .btn-secondary { background: #f1f5f9; color: #475569; border-color: #e2e8f0; }
+    
+    button:hover:not(:disabled) { opacity: 0.9; transform: translateY(-1px); }
+    button:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    .legend { display: flex; gap: 20px; margin-top: 25px; font-size: 0.8rem; color: #64748b; }
+    .dot { width: 10px; height: 10px; display: inline-block; border-radius: 2px; margin-right: 6px; }
+  </style>
+</head>
+<body>
+
+  <h2 style="font-weight: 800; margin-bottom: 5px;">KernelGreedyMIS</h2>
+  <p style="color: #64748b; margin-bottom: 20px;">Manual Step-by-Step Visualization</p>
+  
+  <div class="stats-panel">
+    <div class="stat-item"><span class="stat-label">Total Nodes</span><span id="val-size" class="stat-val">0</span></div>
+    <div class="stat-item"><span class="stat-label">MIS Size</span><span id="val-mis" class="stat-val">0</span></div>
+  </div>
+
+  <div id="container"></div>
+
+  <div id="status-box">
+    <div id="step-info">STEP 0 / 0</div>
+    <div id="status-text">Click "Next" to begin the reduction phase.</div>
+  </div>
+
+  <div class="controls">
+    <button id="btnPrev" class="btn-secondary" onclick="changeStep(-1)" disabled>Previous</button>
+    <button id="btnNext" class="btn-primary" onclick="changeStep(1)">Next Step</button>
+    <button id="btnReset" class="btn-secondary" onclick="resetAll()">Reset</button>
+  </div>
+
+  <div class="legend">
+    <span><span class="dot" style="background:#e2e8f0;"></span>Unprocessed</span>
+    <span><span class="dot" style="background:#22c55e;"></span>In MIS</span>
+    <span><span class="dot" style="background:#ef4444;"></span>Removed</span>
+  </div>
+
+<script>
+  const COLORS = { unprocessed: '#e2e8f0', selected: '#22c55e', removed: '#ef4444', text: '#1e293b' };
+  
+  const NODES = [
+    { id: 'A', label: 'A' }, { id: 'B', label: 'B' }, { id: 'C', label: 'C' }, 
+    { id: 'D', label: 'D' }, { id: 'E', label: 'E' }, { id: 'F', label: 'F' }, 
+    { id: 'G', label: 'G' }, { id: 'H', label: 'H' }, { id: 'I', label: 'I' },
+    { id: 'J', label: 'J' }, { id: 'K', label: 'K' }, { id: 'L', label: 'L' }
+  ];
+
+  const EDGES = [
+    { from: 'B', to: 'C' }, { from: 'C', to: 'D' }, { from: 'C', to: 'E' },
+    { from: 'F', to: 'G' }, { from: 'F', to: 'H' }, { from: 'G', to: 'H' }, { from: 'H', to: 'I' },
+    { from: 'I', to: 'J' }, { from: 'J', to: 'K' }, { from: 'K', to: 'L' }, { from: 'L', to: 'I' }
+  ];
+
+  // Define the sequence of states
+  const STEPS = [
+    { msg: "Ready to begin. Stage 1: Reduction Rules.", mis: 0, states: {} },
+    { msg: "Rule 0: Node 'A' is isolated. Added to MIS.", mis: 1, states: { 'A': 'selected' } },
+    { msg: "Rule 1: Node 'B' is a pendant. Added 'B', removed 'C'.", mis: 2, states: { 'A': 'selected', 'B': 'selected', 'C': 'removed' } },
+    { msg: "Rule 2: Node 'F' forms a triangle. Added 'F', removed 'G' & 'H'.", mis: 3, states: { 'A': 'selected', 'B': 'selected', 'C': 'removed', 'F': 'selected', 'G': 'removed', 'H': 'removed' } },
+    { msg: "Reduction Phase complete. Stage 2: Greedy Selection.", mis: 3, states: { 'A': 'selected', 'B': 'selected', 'C': 'removed', 'F': 'selected', 'G': 'removed', 'H': 'removed' } },
+    { msg: "Greedy: Node 'D' is now isolated. Selected.", mis: 4, states: { 'A': 'selected', 'B': 'selected', 'C': 'removed', 'F': 'selected', 'G': 'removed', 'H': 'removed', 'D': 'selected' } },
+    { msg: "Greedy: Node 'E' is now isolated. Selected.", mis: 5, states: { 'A': 'selected', 'B': 'selected', 'C': 'removed', 'F': 'selected', 'G': 'removed', 'H': 'removed', 'D': 'selected', 'E': 'selected' } },
+    { msg: "Greedy: 'I' has min degree. Selected 'I', removed 'J' & 'L'.", mis: 6, states: { 'A': 'selected', 'B': 'selected', 'C': 'removed', 'F': 'selected', 'G': 'removed', 'H': 'removed', 'D': 'selected', 'E': 'selected', 'I': 'selected', 'J': 'removed', 'L': 'removed' } },
+    { msg: "Greedy: Final node 'K' remaining. Selected.", mis: 7, states: { 'A': 'selected', 'B': 'selected', 'C': 'removed', 'F': 'selected', 'G': 'removed', 'H': 'removed', 'D': 'selected', 'E': 'selected', 'I': 'selected', 'J': 'removed', 'L': 'removed', 'K': 'selected' } }
+  ];
+
+  let currentStep = 0;
+  let nodesDataSet = new vis.DataSet(NODES);
+  let edgesDataSet = new vis.DataSet(EDGES);
+
+  function init() {
+    const container = document.getElementById('container');
+    const options = {
+      nodes: { shape: 'circle', size: 22, font: { size: 14, face: 'Inter' }, borderWidth: 2 },
+      edges: { width: 1.5, color: '#cbd5e1' },
+      physics: { enabled: true, stabilization: { iterations: 100 } }
+    };
+    new vis.Network(container, { nodes: nodesDataSet, edges: edgesDataSet }, options);
+    document.getElementById('val-size').innerText = NODES.length;
+    renderStep();
+  }
+
+  function renderStep() {
+    const step = STEPS[currentStep];
+    
+    // Update all nodes based on current step state
+    NODES.forEach(node => {
+      const state = step.states[node.id] || 'unprocessed';
+      nodesDataSet.update({
+        id: node.id,
+        color: { background: COLORS[state], border: state === 'unprocessed' ? '#cbd5e1' : '#fff' },
+        font: { color: state === 'unprocessed' ? '#1e293b' : '#fff' }
+      });
+    });
+
+    document.getElementById('status-text').innerText = step.msg;
+    document.getElementById('val-mis').innerText = step.mis;
+    document.getElementById('step-info').innerText = `STEP ${currentStep} / ${STEPS.length - 1}`;
+    
+    document.getElementById('btnPrev').disabled = currentStep === 0;
+    document.getElementById('btnNext').disabled = currentStep === STEPS.length - 1;
+  }
+
+  function changeStep(dir) {
+    currentStep += dir;
+    renderStep();
+  }
+
+  function resetAll() {
+    currentStep = 0;
+    renderStep();
+  }
+
+  window.onload = init;
+</script>
+</body>
+</html>
